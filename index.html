@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Monster Hunt VR</title>
+  <script src="https://aframe.io/releases/1.7.0/aframe.min.js"></script>
+  <style>
+    :root { color-scheme: dark; }
+    body { margin:0; font-family:system-ui,Arial,sans-serif; background:#10131b; color:#fff; }
+    #menu { position:fixed; inset:0; z-index:5; display:flex; align-items:center; justify-content:center;
+      padding:20px; background:radial-gradient(circle at top,#27344a,#10131b 65%); }
+    .panel { width:min(720px,100%); background:#171e2b; border:1px solid #3d4b62; border-radius:20px; padding:22px; box-shadow:0 18px 60px #0009; }
+    h1 { margin:0 0 8px; font-size:clamp(28px,6vw,44px); }
+    p { color:#c6d1e2; line-height:1.45; }
+    .cards { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin:18px 0; }
+    .card { text-align:left; border:1px solid #52627a; border-radius:14px; padding:12px; color:white; background:#202b3c; min-height:90px; }
+    .card.selected { outline:3px solid #8ee7a2; border-color:#8ee7a2; }
+    .card:disabled { opacity:.45; }
+    .swatch { display:inline-block; width:18px; height:18px; border-radius:50%; vertical-align:middle; margin-right:8px; }
+    button.main { background:#8ee7a2; color:#102017; border:0; border-radius:12px; padding:14px 20px; font-size:17px; font-weight:800; width:100%; }
+    button:focus { outline:3px solid white; }
+    #hint { font-size:13px; color:#aebbd0; }
+    #gamehud { position:fixed; z-index:4; top:12px; left:12px; padding:10px 14px; border-radius:12px; background:#10131bcc; display:none; }
+    #notice { position:fixed; z-index:4; bottom:14px; left:50%; transform:translateX(-50%); padding:10px 14px; background:#10131bdd; border-radius:12px; display:none; text-align:center; max-width:90%; }
+    a-scene { position:fixed; inset:0; }
+    @media(max-width:520px){ .cards{grid-template-columns:1fr 1fr}.panel{padding:16px} }
+  </style>
+</head>
+<body>
+  <div id="menu">
+    <div class="panel">
+      <h1>👹 MONSTER HUNT VR</h1>
+      <p>You are the monster. Catch the wandering training bots to earn XP and unlock stronger monster forms. Captures use a quick, non-graphic sparkle effect.</p>
+      <div><strong id="levelLine">Level 1 · 0 / 100 XP</strong></div>
+      <div class="cards" id="monsterCards"></div>
+      <button class="main" id="play">ENTER THE ARENA</button>
+      <p id="hint">Quest: open this page in Meta Quest Browser, choose a monster, then press Enter VR. Use the left thumbstick to move and turn your head to look around. Move close to a bot to capture it. Desktop preview: WASD to move.</p>
+    </div>
+  </div>
+  <div id="gamehud">Level <span id="hudLevel">1</span> · XP <span id="hudXP">0</span> · Captures <span id="hudCaptures">0</span></div>
+  <div id="notice"></div>
+
+  <a-scene id="scene" embedded renderer="antialias:true; colorManagement:true" vr-mode-ui="enabled:true"
+           background="color:#101923" shadow="type: pcfsoft">
+    <a-assets>
+      <a-mixin id="floorMat" material="color:#263746; roughness:1"></a-mixin>
+    </a-assets>
+    <a-plane rotation="-90 0 0" width="34" height="34" material="color:#263746; roughness:1" shadow="receive:true"></a-plane>
+    <a-ring position="0 0.02 0" rotation="-90 0 0" radius-inner="5.8" radius-outer="6" color="#79d9a0"></a-ring>
+    <a-sky color="#172536"></a-sky>
+    <a-entity light="type:ambient; intensity:1.1"></a-entity>
+    <a-entity light="type:directional; intensity:1.5; castShadow:true" position="-4 9 5"></a-entity>
+
+    <!-- Arena walls and simple decorations -->
+    <a-box position="0 2 -16" width="32" height="4" depth=".5" color="#344b60"></a-box>
+    <a-box position="0 2 16" width="32" height="4" depth=".5" color="#344b60"></a-box>
+    <a-box position="-16 2 0" width=".5" height="4" depth="32" color="#344b60"></a-box>
+    <a-box position="16 2 0" width=".5" height="4" depth="32" color="#344b60"></a-box>
+    <a-cylinder position="-8 1 -8" radius=".45" height="2" color="#527b72"></a-cylinder>
+    <a-cylinder position="8 1 -8" radius=".45" height="2" color="#527b72"></a-cylinder>
+    <a-cylinder position="-8 1 8" radius=".45" height="2" color="#527b72"></a-cylinder>
+    <a-cylinder position="8 1 8" radius=".45" height="2" color="#527b72"></a-cylinder>
+
+    <a-entity id="rig" position="0 0 5">
+      <a-camera id="camera" position="0 1.6 0" wasd-controls="acceleration:18" look-controls>
+        <a-entity id="monsterHands">
+          <a-entity id="leftClaw" position="-.28 -.32 -.48" rotation="12 0 -12">
+            <a-sphere radius=".12" color="#4fbd79"></a-sphere>
+            <a-cone position="0 -.13 -.06" radius-bottom=".055" radius-top="0" height=".22" rotation="180 0 0" color="#d8f3dc"></a-cone>
+          </a-entity>
+          <a-entity id="rightClaw" position=".28 -.32 -.48" rotation="12 0 12">
+            <a-sphere radius=".12" color="#4fbd79"></a-sphere>
+            <a-cone position="0 -.13 -.06" radius-bottom=".055" radius-top="0" height=".22" rotation="180 0 0" color="#d8f3dc"></a-cone>
+          </a-entity>
+        </a-entity>
+      </a-camera>
+      <a-entity id="leftController" laser-controls="hand:left"></a-entity>
+      <a-entity id="rightController" laser-controls="hand:right"></a-entity>
+    </a-entity>
+    <a-entity id="bots"></a-entity>
+  </a-scene>
+
+<script>
+(() => {
+  const monsters = [
+    {name:"Moss Monster", level:1, color:"#4fbd79", accent:"#d8f3dc", desc:"Starter monster"},
+    {name:"Ember Beast", level:10, color:"#df704d", accent:"#ffd1a8", desc:"Unlocked at level 10"},
+    {name:"Shadow Stalker", level:20, color:"#8d79d8", accent:"#d9d0ff", desc:"Unlocked at level 20"},
+    {name:"Frost Titan", level:40, color:"#55b9d4", accent:"#d5f7ff", desc:"Unlocked at level 40"}
+  ];
+  const saved = JSON.parse(localStorage.getItem("mhvr_save") || '{"level":1,"xp":0,"captures":0,"monster":0}');
+  let level = Math.max(1, saved.level|0), xp = Math.max(0, saved.xp|0), captures = Math.max(0, saved.captures|0);
+  let chosen = Math.max(0, Math.min(3, saved.monster|0));
+  const cards = document.getElementById("monsterCards");
+  const levelLine = document.getElementById("levelLine");
+  const rig = document.getElementById("rig");
+  const botsRoot = document.getElementById("bots");
+  const scene = document.getElementById("scene");
+  const notice = document.getElementById("notice");
+  let bots = [], running = false, noticeTimer;
+  const colors = ["#f3c969","#e99c75","#87c9e8","#d99be8","#9ed28a","#e9a7b5"];
+
+  function save(){ localStorage.setItem("mhvr_save", JSON.stringify({level,xp,captures,monster:chosen})); }
+  function refresh(){
+    levelLine.textContent = `Level ${level} · ${xp} / 100 XP`;
+    document.getElementById("hudLevel").textContent = level;
+    document.getElementById("hudXP").textContent = xp;
+    document.getElementById("hudCaptures").textContent = captures;
+    cards.innerHTML = "";
+    monsters.forEach((m,i) => {
+      const b = document.createElement("button");
+      b.className = "card" + (chosen===i ? " selected":"");
+      b.disabled = level < m.level;
+      b.innerHTML = `<span class="swatch" style="background:${m.color}"></span><b>${m.name}</b><br><small>${m.level===1?"FREE":"LEVEL "+m.level}</small><br><small>${m.desc}</small>`;
+      b.onclick = () => { chosen=i; save(); refresh(); };
+      cards.appendChild(b);
+    });
+    const color = monsters[chosen].color, accent=monsters[chosen].accent;
+    document.querySelectorAll("#leftClaw a-sphere, #rightClaw a-sphere").forEach(x=>x.setAttribute("color",color));
+    document.querySelectorAll("#leftClaw a-cone, #rightClaw a-cone").forEach(x=>x.setAttribute("color",accent));
+  }
+  function say(t){
+    notice.textContent=t; notice.style.display="block";
+    clearTimeout(noticeTimer); noticeTimer=setTimeout(()=>notice.style.display="none",2200);
+  }
+  function makeBot(i){
+    const wrap=document.createElement("a-entity");
+    const x=(Math.random()*20)-10, z=(Math.random()*20)-10;
+    wrap.setAttribute("position",`${x} 0 ${z}`);
+    const c=colors[i%colors.length];
+    const body=document.createElement("a-capsule");
+    body.setAttribute("radius",".28"); body.setAttribute("height","1.25");
+    body.setAttribute("position","0 .75 0"); body.setAttribute("color",c);
+    const head=document.createElement("a-sphere");
+    head.setAttribute("radius",".22"); head.setAttribute("position","0 1.55 0"); head.setAttribute("color","#f0d5bd");
+    const eye1=document.createElement("a-sphere"); eye1.setAttribute("radius",".035"); eye1.setAttribute("position","-.08 1.58 -.19"); eye1.setAttribute("color","#17202a");
+    const eye2=eye1.cloneNode(); eye2.setAttribute("position",".08 1.58 -.19");
+    const label=document.createElement("a-text"); label.setAttribute("value","BOT"); label.setAttribute("align","center"); label.setAttribute("position","0 1.95 0"); label.setAttribute("scale",".7 .7 .7"); label.setAttribute("color","#ffffff");
+    wrap.append(body,head,eye1,eye2,label); botsRoot.appendChild(wrap);
+    const bot={el:wrap,dir:Math.random()*Math.PI*2,turn:Math.random()*2+1};
+    bots.push(bot);
+  }
+  function spawnBots(){ botsRoot.innerHTML=""; bots=[]; for(let i=0;i<7;i++) makeBot(i); }
+  function addXP(n){
+    xp+=n;
+    while(xp>=100){ xp-=100; level++; say("LEVEL UP! You reached level "+level); }
+    save(); refresh();
+  }
+  function capture(bot){
+    bot.el.setAttribute("visible","false");
+    captures++; addXP(25);
+    say("Bot captured! +25 XP");
+    setTimeout(()=>{
+      if(!running) return;
+      const idx=bots.indexOf(bot); if(idx>=0) bots.splice(idx,1);
+      bot.el.remove(); makeBot(Math.floor(Math.random()*6));
+    },450);
+    refresh();
+  }
+  function onThumb(e){
+    if(!running) return;
+    const d=e.detail || {};
+    const x=d.x||0, y=d.y||0;
+    // Move relative to the direction the headset faces.
+    const rot=rig.object3D.rotation.y;
+    const forward=new THREE.Vector3(-Math.sin(rot),0,-Math.cos(rot));
+    const right=new THREE.Vector3(Math.cos(rot),0,-Math.sin(rot));
+    rig.object3D.position.addScaledVector(forward, -y*0.085);
+    rig.object3D.position.addScaledVector(right, x*0.085);
+    rig.object3D.position.x=Math.max(-14,Math.min(14,rig.object3D.position.x));
+    rig.object3D.position.z=Math.max(-14,Math.min(14,rig.object3D.position.z));
+  }
+  function onRightThumb(e){
+    if(!running) return;
+    const x=(e.detail||{}).x||0;
+    rig.object3D.rotation.y -= x*0.035;
+  }
+  document.getElementById("leftController").addEventListener("thumbstickmoved",onThumb);
+  document.getElementById("rightController").addEventListener("thumbstickmoved",onRightThumb);
+  document.getElementById("play").onclick=()=>{
+    running=true;
+    document.getElementById("menu").style.display="none";
+    document.getElementById("gamehud").style.display="block";
+    spawnBots();
+    say("Find the training bots and get close to capture them!");
+  };
+  scene.addEventListener("enter-vr",()=>{ if(!running) document.getElementById("play").click(); });
+  scene.addEventListener("exit-vr",()=>{});
+  scene.addEventListener("loaded",()=>{
+    scene.renderer && scene.renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.5));
+  });
+  function tick(){
+    if(running){
+      const p=rig.object3D.position;
+      for(const b of [...bots]){
+        const bp=b.el.object3D.position;
+        b.turn-=0.016;
+        if(b.turn<=0){ b.dir+=(Math.random()-.5)*1.7; b.turn=Math.random()*2+1; }
+        bp.x+=Math.sin(b.dir)*0.012; bp.z+=Math.cos(b.dir)*0.012;
+        bp.x=Math.max(-13,Math.min(13,bp.x)); bp.z=Math.max(-13,Math.min(13,bp.z));
+        if(Math.hypot(bp.x-p.x,bp.z-p.z)<1.15) capture(b);
+      }
+    }
+    requestAnimationFrame(tick);
+  }
+  refresh(); tick();
+})();
+</script>
+</body>
+</html>
