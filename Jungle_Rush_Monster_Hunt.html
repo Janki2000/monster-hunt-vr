@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Jungle Rush: Monster Hunt</title>
+<style>
+:root{--lime:#b8ff58;--dark:#07140e;--panel:#10251a}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#07140e;color:#f3ffe9;font-family:system-ui,Arial,sans-serif;touch-action:none}
+canvas{display:block;width:100%;height:100%;background:#102b1d}
+#hud{position:fixed;inset:0;pointer-events:none}
+.pill{position:absolute;top:14px;padding:9px 13px;border:1px solid #ffffff35;border-radius:14px;background:#07140dcc;font-weight:800;letter-spacing:.4px;text-shadow:0 2px 4px #000}
+#score{left:14px}#timer{right:14px}#status{left:50%;top:14px;transform:translateX(-50%);color:var(--lime)}
+#help{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);font-size:12px;color:#d8e9d5;text-align:center;background:#07140dbb;padding:7px 12px;border-radius:12px;max-width:90vw}
+#overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:linear-gradient(#06150dc9,#06150df0);padding:18px}
+.card{width:min(540px,94vw);background:linear-gradient(145deg,#183b27,#0b1c13);border:2px solid #8ce64b88;border-radius:26px;padding:26px;text-align:center;box-shadow:0 18px 70px #000a}
+.logo{font-size:clamp(34px,8vw,58px);font-weight:1000;line-height:.92;letter-spacing:-2px;color:#c6ff78;text-shadow:0 4px 0 #386e2b,0 8px 20px #000}
+.monkey{font-size:58px;margin-bottom:8px}.sub{color:#d4e8d2;line-height:1.45;margin:14px auto 20px;max-width:420px}
+button{pointer-events:auto;border:0;border-radius:15px;padding:14px 22px;background:linear-gradient(#c9ff79,#83d93f);color:#10200f;font-size:18px;font-weight:950;box-shadow:0 5px 0 #437b29;cursor:pointer}
+button:active{transform:translateY(3px);box-shadow:0 2px 0 #437b29}
+.small{font-size:12px;color:#9db79e;margin-top:16px}
+#touch{position:fixed;inset:0;pointer-events:none;display:none}
+#stick{position:absolute;left:24px;bottom:34px;width:120px;height:120px;border-radius:50%;background:#ffffff20;border:2px solid #ffffff55;pointer-events:auto}
+#nub{position:absolute;left:35px;top:35px;width:46px;height:46px;border-radius:50%;background:#d6ff9b99;border:2px solid #fff}
+#jump{position:absolute;right:26px;bottom:42px;width:86px;height:86px;border-radius:50%;pointer-events:auto;background:#b5f66ddd;border:3px solid #efffd8;font-size:14px}
+#dash{position:absolute;right:122px;bottom:32px;width:65px;height:65px;border-radius:50%;pointer-events:auto;background:#ffca65dd;border:2px solid #fff;font-size:12px}
+@media(pointer:coarse){#touch{display:block}#help{bottom:7px;font-size:10px}}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud">
+ <div class="pill" id="score">🍌 0 / 10</div>
+ <div class="pill" id="timer">⏱ 0:00</div>
+ <div class="pill" id="status">HIDE FROM THE BEAST!</div>
+ <div id="help">Move: WASD / arrow keys · Jump: Space · Dash: Shift · Touch: joystick + buttons</div>
+</div>
+<div id="touch">
+ <div id="stick"><div id="nub"></div></div>
+ <button id="dash">DASH</button>
+ <button id="jump">JUMP</button>
+</div>
+<div id="overlay">
+ <div class="card">
+  <div class="monkey">🦍🌿</div>
+  <div class="logo">JUNGLE RUSH<br><span style="color:#fff;font-size:.57em;letter-spacing:3px">MONSTER HUNT</span></div>
+  <p class="sub">The jungle is alive… and something huge is hunting you. Grab 10 golden bananas, use the trees and rocks for cover, and don't let the Beast catch you!</p>
+  <button id="start">ENTER THE JUNGLE</button>
+  <div class="small">Original fan-made jungle survival game · Best played full-screen</div>
+ </div>
+</div>
+<script>
+(()=>{
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const overlay=document.getElementById('overlay'),startBtn=document.getElementById('start');
+const scoreEl=document.getElementById('score'),timerEl=document.getElementById('timer'),statusEl=document.getElementById('status');
+let W=0,H=0,dpr=1;
+function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*dpr;canvas.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}
+addEventListener('resize',resize);resize();
+const mapW=1500,mapH=1100;
+const player={x:180,y:180,r:19,vx:0,vy:0,face:0,boost:0,hop:0};
+let monster={x:1280,y:900,r:27,speed:95,stun:0};
+let rocks=[],trees=[],bananas=[],particles=[],keys={},joy={x:0,y:0},running=false,won=false,dead=false,score=0,elapsed=0,last=0;
+function rand(a,b){return a+Math.random()*(b-a)}
+function dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y)}
+function makeWorld(){
+ rocks=[];trees=[];bananas=[];particles=[];
+ for(let i=0;i<38;i++){let x=rand(100,mapW-100),y=rand(100,mapH-100);if(Math.hypot(x-180,y-180)>150)rocks.push({x,y,r:rand(22,43)})}
+ for(let i=0;i<64;i++){let x=rand(55,mapW-55),y=rand(55,mapH-55);if(Math.hypot(x-180,y-180)>100)trees.push({x,y,r:rand(20,34),shade:rand(0,1)})}
+ for(let i=0;i<10;i++){let x,y;do{x=rand(90,mapW-90);y=rand(90,mapH-90)}while(Math.hypot(x-180,y-180)<200||bananas.some(b=>Math.hypot(b.x-x,b.y-y)<100));bananas.push({x,y,r:13,phase:rand(0,6)})}
+}
+function reset(){player.x=180;player.y=180;player.vx=player.vy=0;player.boost=0;player.hop=0;monster={x:1280,y:900,r:27,speed:95,stun:0};score=0;elapsed=0;won=dead=false;makeWorld();updateHud()}
+function updateHud(){scoreEl.textContent='🍌 '+score+' / 10';let m=Math.floor(elapsed/60),s=Math.floor(elapsed%60);timerEl.textContent='⏱ '+m+':'+String(s).padStart(2,'0');statusEl.textContent=monster.stun>0?'THE BEAST IS STUNNED!':(dist(player,monster)<250?'IT IS RIGHT BEHIND YOU!':'HIDE FROM THE BEAST!')}
+function clamp(v,a,b){return Math.max(a,Math.min(b,v))}
+function circleBlocked(x,y,r){for(const o of rocks){if(Math.hypot(x-o.x,y-o.y)<r+o.r*.78)return true}return false}
+function movePlayer(dx,dy,dt){
+ let len=Math.hypot(dx,dy);if(len>1){dx/=len;dy/=len}
+ if(len>.05){player.face=Math.atan2(dy,dx)}
+ const speed=player.boost>0?370:220;
+ let nx=player.x+dx*speed*dt,ny=player.y+dy*speed*dt;
+ if(!circleBlocked(nx,player.y,player.r))player.x=nx;
+ if(!circleBlocked(player.x,ny,player.r))player.y=ny;
+ player.x=clamp(player.x,35,mapW-35);player.y=clamp(player.y,35,mapH-35);
+ player.vx=dx;player.vy=dy;
+}
+function burst(x,y,color,n=10){for(let i=0;i<n;i++)particles.push({x,y,vx:rand(-100,100),vy:rand(-100,100),life:rand(.3,.8),color})}
+function update(dt){
+ if(!running)return;
+ elapsed+=dt;
+ player.boost=Math.max(0,player.boost-dt);player.hop=Math.max(0,player.hop-dt);
+ let dx=(keys['ArrowRight']||keys['d']?1:0)-(keys['ArrowLeft']||keys['a']?1:0)+joy.x;
+ let dy=(keys['ArrowDown']||keys['s']?1:0)-(keys['ArrowUp']||keys['w']?1:0)+joy.y;
+ movePlayer(dx,dy,dt);
+ if(monster.stun>0)monster.stun-=dt;
+ else{
+  let vx=player.x-monster.x,vy=player.y-monster.y,l=Math.hypot(vx,vy)||1;
+  let speed=monster.speed+(score*3)+Math.min(elapsed*.65,65);
+  let nx=monster.x+vx/l*speed*dt,ny=monster.y+vy/l*speed*dt;
+  if(!circleBlocked(nx,monster.y,monster.r*.7))monster.x=nx;
+  if(!circleBlocked(monster.x,ny,monster.r*.7))monster.y=ny;
+  monster.x=clamp(monster.x,30,mapW-30);monster.y=clamp(monster.y,30,mapH-30);
+ }
+ for(let i=bananas.length-1;i>=0;i--){let b=bananas[i];b.phase+=dt*4;if(dist(player,b)<30){score++;burst(b.x,b.y,'#ffe56a',14);bananas.splice(i,1);if(score>=10){won=true;endGame(true);return}}}
+ if(monster.stun<=0&&dist(player,monster)<player.r+monster.r-3){dead=true;endGame(false);return}
+ for(let i=particles.length-1;i>=0;i--){let p=particles[i];p.x+=p.vx*dt;p.y+=p.vy*dt;p.life-=dt;if(p.life<=0)particles.splice(i,1)}
+ updateHud();
+}
+function endGame(win){running=false;overlay.style.display='flex';overlay.querySelector('.monkey').textContent=win?'🏆🦍':'👹🌑';overlay.querySelector('.logo').innerHTML=win?'JUNGLE<br><span style="color:#fff;font-size:.57em;letter-spacing:3px">YOU ESCAPED!</span>':'CAUGHT!<br><span style="color:#fff;font-size:.57em;letter-spacing:3px">THE BEAST GOT YOU</span>';overlay.querySelector('.sub').textContent=win?`You collected all 10 bananas and escaped the jungle in ${Math.floor(elapsed)} seconds!`:`You collected ${score} of 10 bananas. Try again, keep moving, and use rocks to break away from the Beast.`;startBtn.textContent='PLAY AGAIN'}
+function draw(){
+ ctx.clearRect(0,0,W,H);
+ let scale=Math.min(W/850,H/620);scale=Math.max(.45,Math.min(scale,1.15));
+ let camX=clamp(player.x-W/(2*scale),0,mapW-W/scale),camY=clamp(player.y-H/(2*scale),0,mapH-H/scale);
+ ctx.save();ctx.scale(scale,scale);ctx.translate(-camX,-camY);
+ // forest floor
+ ctx.fillStyle='#244b2d';ctx.fillRect(0,0,mapW,mapH);
+ for(let y=0;y<mapH;y+=100){for(let x=0;x<mapW;x+=100){ctx.fillStyle=((x+y)/100)%2?'#285333':'#2b5936';ctx.fillRect(x,y,100,100)}}
+ // paths
+ ctx.strokeStyle='#8b7545';ctx.lineWidth=90;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(120,260);ctx.bezierCurveTo(420,400,540,650,850,540);ctx.bezierCurveTo(1100,430,1180,750,1390,900);ctx.stroke();
+ ctx.strokeStyle='#a18a54';ctx.lineWidth=5;ctx.stroke();
+ // rocks
+ for(const o of rocks){ctx.fillStyle='#142b20';ctx.beginPath();ctx.ellipse(o.x+5,o.y+9,o.r*1.1,o.r*.8,0,0,Math.PI*2);ctx.fill();ctx.fillStyle='#68796a';ctx.beginPath();ctx.ellipse(o.x,o.y,o.r,o.r*.76,-.2,0,Math.PI*2);ctx.fill();ctx.fillStyle='#93a18c';ctx.beginPath();ctx.ellipse(o.x-o.r*.2,o.y-o.r*.2,o.r*.4,o.r*.18,-.3,0,Math.PI*2);ctx.fill()}
+ // bananas
+ for(const b of bananas){let bob=Math.sin(b.phase)*4;ctx.save();ctx.translate(b.x,b.y+bob);ctx.rotate(-.5);ctx.fillStyle='#ffdc43';ctx.beginPath();ctx.arc(0,0,12,.2,Math.PI*1.75);ctx.lineWidth=7;ctx.strokeStyle='#ffdf48';ctx.stroke();ctx.restore();ctx.fillStyle='#fff5a8';ctx.font='10px sans-serif';ctx.fillText('✦',b.x+9,b.y-13)}
+ // trees
+ for(const t of trees){ctx.fillStyle='#132b1c';ctx.beginPath();ctx.ellipse(t.x+5,t.y+13,t.r*1.2,t.r*.8,0,0,Math.PI*2);ctx.fill();ctx.fillStyle=t.shade>.5?'#1b713d':'#237c42';ctx.beginPath();ctx.arc(t.x,t.y,t.r,0,Math.PI*2);ctx.fill();ctx.fillStyle='#48a653';ctx.beginPath();ctx.arc(t.x-t.r*.25,t.y-t.r*.3,t.r*.48,0,Math.PI*2);ctx.fill();ctx.fillStyle='#67472b';ctx.fillRect(t.x-5,t.y+7,10,18)}
+ // monster danger aura
+ let d=dist(player,monster);if(d<300){ctx.fillStyle=`rgba(255,50,40,${(300-d)/1600})`;ctx.beginPath();ctx.arc(monster.x,monster.y,100,0,Math.PI*2);ctx.fill()}
+ // monster shadow/body
+ ctx.fillStyle='#0a160f';ctx.beginPath();ctx.ellipse(monster.x,monster.y+15,31,18,0,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#8d2630';ctx.beginPath();ctx.arc(monster.x,monster.y,monster.r,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#c44a48';ctx.beginPath();ctx.arc(monster.x-8,monster.y-9,12,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#fff0d5';ctx.beginPath();ctx.arc(monster.x-9,monster.y-5,5,0,Math.PI*2);ctx.arc(monster.x+9,monster.y-5,5,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#ff3030';ctx.beginPath();ctx.arc(monster.x-8,monster.y-5,2.5,0,Math.PI*2);ctx.arc(monster.x+10,monster.y-5,2.5,0,Math.PI*2);ctx.fill();
+ ctx.strokeStyle='#280d12';ctx.lineWidth=3;ctx.beginPath();ctx.arc(monster.x,monster.y+7,11,.2,Math.PI-.2);ctx.stroke();
+ if(monster.stun>0){ctx.fillStyle='#fff';ctx.font='22px sans-serif';ctx.fillText('⭐',monster.x-10,monster.y-36)}
+ // player
+ ctx.fillStyle='#07140d';ctx.beginPath();ctx.ellipse(player.x,player.y+13,22,12,0,0,Math.PI*2);ctx.fill();
+ ctx.save();ctx.translate(player.x,player.y);ctx.rotate(player.face);
+ ctx.fillStyle='#4d91d1';ctx.beginPath();ctx.arc(0,0,player.r,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#82c4f2';ctx.beginPath();ctx.arc(-5,-7,10,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#d9f2ff';ctx.beginPath();ctx.arc(9,-6,4,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#15283c';ctx.beginPath();ctx.arc(10,-6,2,0,Math.PI*2);ctx.fill();
+ ctx.strokeStyle='#193c5c';ctx.lineWidth=6;ctx.beginPath();ctx.moveTo(2,13);ctx.lineTo(13,22);ctx.moveTo(-4,13);ctx.lineTo(-13,22);ctx.stroke();
+ ctx.restore();
+ // particles
+ for(const p of particles){ctx.globalAlpha=clamp(p.life*2,0,1);ctx.fillStyle=p.color;ctx.beginPath();ctx.arc(p.x,p.y,4,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1}
+ // boundary markers
+ ctx.strokeStyle='#8ad15a';ctx.lineWidth=10;ctx.strokeRect(8,8,mapW-16,mapH-16);
+ ctx.restore();
+ // vignette and mini threat bar
+ let danger=clamp((260-d)/260,0,1);if(danger>0){ctx.fillStyle=`rgba(190,25,25,${danger*.18})`;ctx.fillRect(0,0,W,H)}
+}
+function loop(t){let dt=Math.min((t-last)/1000||0,.035);last=t;update(dt);draw();requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+function begin(){reset();overlay.style.display='none';overlay.querySelector('.monkey').textContent='🦍🌿';overlay.querySelector('.logo').innerHTML='JUNGLE RUSH<br><span style="color:#fff;font-size:.57em;letter-spacing:3px">MONSTER HUNT</span>';overlay.querySelector('.sub').textContent='The jungle is alive… and something huge is hunting you. Grab 10 golden bananas, use the trees and rocks for cover, and don\\'t let the Beast catch you!';running=true;last=performance.now()}
+startBtn.addEventListener('click',begin);
+addEventListener('keydown',e=>{keys[e.key]=true;if([' ','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key))e.preventDefault();if(e.key===' '&&running)player.hop=.35;if((e.key==='Shift'||e.key==='x')&&running)player.boost=.65});
+addEventListener('keyup',e=>keys[e.key]=false);
+const stick=document.getElementById('stick'),nub=document.getElementById('nub');
+let stickId=null,center={x:0,y:0};
+stick.addEventListener('pointerdown',e=>{stickId=e.pointerId;stick.setPointerCapture(stickId);let r=stick.getBoundingClientRect();center={x:r.left+r.width/2,y:r.top+r.height/2};setJoy(e)});
+stick.addEventListener('pointermove',e=>{if(e.pointerId===stickId)setJoy(e)});
+function setJoy(e){let dx=e.clientX-center.x,dy=e.clientY-center.y,l=Math.hypot(dx,dy),m=42;if(l>m){dx=dx/l*m;dy=dy/l*m}joy.x=dx/m;joy.y=dy/m;nub.style.transform=`translate(${dx}px,${dy}px)`}
+function release(){stickId=null;joy.x=joy.y=0;nub.style.transform='translate(0,0)'}
+stick.addEventListener('pointerup',release);stick.addEventListener('pointercancel',release);
+document.getElementById('jump').addEventListener('pointerdown',e=>{e.preventDefault();player.hop=.35});
+document.getElementById('dash').addEventListener('pointerdown',e=>{e.preventDefault();player.boost=.65});
+})();
+</script>
+</body>
+</html>
